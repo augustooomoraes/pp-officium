@@ -8,6 +8,4 @@ Leia `.pp-board.json` e use a skill `pp-board-workflow` e o MCP `pp_board` para 
 
 A primeira versão usa o servidor Perl e a imagem Docker oficiais do Divinum Officium. Preserve a compatibilidade com o upstream e mantenha as mudanças de implantação separadas do código litúrgico.
 
-O ambiente de produção planejado usa a conta Cloudflare `cdm.augusto`, com Tunnel e Access. A origem é o contêiner Docker num host existente, com a porta publicada somente em loopback quando o conector roda no mesmo host. A aplicação Access deve cobrir o hostname inteiro, exigir Google como provedor de identidade e autorizar somente as contas aprovadas.
-
-Confirme hostname, domínio da equipe Zero Trust, franquia disponível e host da origem antes de provisionar. O orçamento é zero. Mantenha tokens do Tunnel e segredos OAuth fora do repositório.
+O ambiente de produção e os pré-requisitos estão em [deploy/README.md](deploy/README.md). O orçamento é zero. Mantenha tokens do Tunnel e segredos OAuth fora do repositório.

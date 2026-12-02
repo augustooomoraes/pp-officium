@@ -1,0 +1,8 @@
+{
+  "name": "pp-officium-worker",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "jose": "6.2.18"
+  }
+}
