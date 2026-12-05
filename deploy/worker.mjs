@@ -150,23 +150,9 @@ export default {
       return new Response("Origem inválida.", { status: 403 });
     }
     if (!await authorized(request, key, allowedEmail)) return login(env, key, url.href);
-    if (!env.OFFICIUM) return new Response("Servidor do Ofício indisponível.", { status: 503 });
-
-    const headers = new Headers(request.headers);
-    const cookies = headers.get("Cookie")?.split(";").map(item => item.trim())
-      .filter(item => !item.startsWith(oauthCookie + "=") && !item.startsWith(sessionCookie + "="));
-    if (cookies?.length) headers.set("Cookie", cookies.join("; "));
-    else headers.delete("Cookie");
-    headers.delete("Authorization");
-    headers.set("X-Forwarded-Proto", "https");
-
-    // Only the binding can reach the origin. HTTP stays inside the private connection.
-    url.protocol = "http:";
-    const routed = new Request(url, request);
-    const upstream = await env.OFFICIUM.fetch(new Request(routed, { headers, redirect: "manual" }));
-    const responseHeaders = new Headers(upstream.headers);
-    responseHeaders.set("Cache-Control", "private, no-store");
-    responseHeaders.set("Referrer-Policy", "no-referrer");
-    return new Response(upstream.body, { status: upstream.status, statusText: upstream.statusText, headers: responseHeaders });
+    return new Response("O motor litúrgico está em adaptação.", {
+      status: 503,
+      headers: { "Cache-Control": "no-store" },
+    });
   },
 };
