@@ -55,4 +55,16 @@ A consulta de 06/12/2026 às 16:06 UTC encontrou 5 Workers e 29 requisições ac
 - O teste de autenticação usa chaves RSA locais e um provedor Google simulado. Confere PKCE, callback, assinatura do token, sessão da conta autorizada, retorno à leitura e HTTP 403 para outra conta. A verificação ao vivo usa requisições anônimas. O login Google interativo real cabe ao proprietário.
 - O leitor autorizado recebeu a página inicial (7.637 bytes), o próprio de 8 de dezembro em latim (17.517 bytes) e o PDF de rubricas em inglês (43.880.365 bytes) idênticos aos blobs Git. Dez rotas distintas de páginas, dados e runtime redirecionaram o visitante anônimo para o Google no workerd local.
 
+Na execução final, os 54 corpos HTML/XHTML coincidiram byte a byte e as duas exportações iCal passaram na comparação dos 366 eventos. O Chromium não registrou erros de JavaScript nem pedidos a outra origem. Também conferimos pelo hash Git um texto vietnamita acessado por uma URL com espaço codificado. O próprio de 8 de dezembro nas Laudes produziu 56.274 bytes (SHA-256 `0012d18fa284ce9481861c3bfe780fc684779cc68aa029a9a65ed1306b307902`).
+
+No navegador local, a memória linear WASM variou de 33.554.432 a 49.610.752 bytes. O tempo decorrido até o resultado variou de 1,66 a 11,82 s. A leitura interlinear com o léxico foi a mais lenta. No ensaio com captura de rede e sem cache HTTP, o teste observou de 9 a 20 pedidos e de 6.652.648 a 12.445.752 bytes de respostas por caso até a geração. A revalidação de cache privado no uso normal e a velocidade do aparelho afetam esses números. O tempo de geração no navegador e o RSS local não medem a CPU ou a memória do isolate na nuvem.
+
 Os comandos para reproduzir as medições estão no [guia de implantação](../deploy/README.md).
+
+## Produção em 06/12/2026
+
+O Wrangler publicou o commit `693d27a4fb23eb2e5f3a2107a9e7c983b5140b07` no Worker existente. A versão Cloudflare é `a2b15fe0-c766-4585-8a5a-0ce372c4d65c`. Foram enviados 343 arquivos e sete reutilizados. A plataforma informou **2 ms de inicialização**. [Aplicação](https://pp-officium.cdm-augusto.workers.dev).
+
+O teste remoto fez GET e HEAD em 13 caminhos. As 26 respostas foram HTTP 303 para o Google, com o callback correto, S256, corpo vazio e armazenamento proibido. Os caminhos incluem a página inicial, os CGI, o texto em latim, o PDF de rubricas, o WASM, o índice, o JavaScript e os pacotes. O callback sem transação retornou HTTP 400.
+
+Entre 16:21:40 e 16:23:29 UTC, o Analytics da Cloudflare registrou **36 invocações, zero erros, CPU p50 de 1,190 ms e p99 de 7,877 ms** para `pp-officium`. A consulta soma as invocações desse Worker na janela e inclui os testes anônimos. Ela não distingue leitores autenticados nem fornece memória de pico por isolate. O total da conta ao fim da janela era de 72 requisições no dia. [Métricas de Workers no GraphQL](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/configuration/observability/).
