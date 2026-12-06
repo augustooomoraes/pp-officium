@@ -1,0 +1,58 @@
+# Porte do Divinum Officium para Workers Free
+
+## Revisão e arquitetura
+
+O ponto de partida do fork é `407a6d028758b7926907c723df374a5ed7c6fa30`. A referência para resultados e dados é `466cc680317df5cac828ee9a427801a6598177e0`. O build exporta essa árvore diretamente do Git. Isso preserva nomes que diferem por maiúsculas/minúsculas e evita a conversão de LF no checkout Windows. O porte fica em `deploy/`.
+
+| Etapa do cálculo | Código da revisão de referência |
+| --- | --- |
+| Determinar a Páscoa, a semana temporal, o dia da semana e a chave do santoral | `web/cgi-bin/DivinumOfficium/Date.pm`. As semanas no fim do ano podem divergir entre o Ofício e a Missa. |
+| Selecionar tabelas da edição e tratar transferências | `Directorium.pm` consulta as tabelas de calendário e transferência em `web/www/Tabulae`. |
+| Resolver o que se celebra | Em `horas/horascommon.pl`, `occurrence` compara os ofícios do dia, `concurrence` trata as Vésperas em relação ao dia seguinte, e `precedence` prepara o vencedor, comum, escritura, comemorações e regras. |
+| Carregar e compor textos | `DivinumOfficium/SetupString.pl` lê seções, inclusões e condições, aplica as camadas de idioma/latim e compartilha textos entre Missa e Ofício. Os dados incluem Temporale, Sancti, Commune, Psalterium e Ordinarium. |
+| Gerar a leitura | Os CGI de `horas/` chamam os scripts da hora e os casos especiais. `missa/ordo.pl` e `missa/propers.pl` compõem a Missa. `horas/kalendar.pl` usa as rotinas de ordo, calendário e iCal. Os diálogos e arquivos de configuração do upstream continuam a determinar as escolhas de interface. |
+
+A prova em TypeScript implementa as chaves de `Date.pm` e compara cada dia de 1800 a 2199. Para a geração completa, o proprietário aprovou executar o interpretador Perl compilado para WebAssembly no navegador. Isso mantém em uso as mesmas regras de ocorrência, concorrência, textos e opções que produziram a referência nativa.
+
+O Worker entrega a página inicial, o motor e os dados somente após validar a sessão. Uma thread dedicada do navegador monta um sistema de arquivos virtual e carrega por demanda pacotes comprimidos, selecionados pelas leituras do CGI. Pedidos diretos de textos usam índices de offsets e leituras por intervalo. Os PDFs grandes são transmitidos em partes. Cada cálculo recebe o formulário e os cookies de preferência da sessão de leitura. Os dados cabem em Workers Static Assets e o app dispensa banco de dados.
+
+## Prova de viabilidade local
+
+Oito corpos HTML completos foram iguais no Perl nativo e no workerd local que executava o WASM. A coluna de CPU indica a diferença de tempo de CPU acumulado nos processos workerd do teste em Windows, incluindo suas threads. O primeiro caso inclui a inicialização. O RSS é o pico do processo, que inclui a infraestrutura do runtime.
+
+| Data e celebração | CPU Laudes | CPU Missa |
+| --- | ---: | ---: |
+| 08/12/2024, Imaculada Conceição e comemoração do II Domingo do Advento, rubricas de 1960 | 6.609 ms | 969 ms |
+| 05/04/2026, Páscoa, latim e português | 859 ms | 641 ms |
+| 02/12/2026, Divino Afflatu de 1954 | 1.125 ms | 594 ms |
+
+As I Vésperas em 07/12/2024 consumiram 813 ms e o ordo mensal de dezembro de 2024 consumiu 891 ms. Cada instância usou 32 MiB de memória linear no WASM nesses oito casos. O pico de RSS do workerd variou de 322.023.424 a 326.340.608 bytes. O bundle que levava o interpretador ao Worker tinha 14.046,35 KiB (4.655,36 KiB com gzip). Mesmo a menor medição superou amplamente os 10 ms de CPU por invocação do Free.
+
+A repetição com os pacotes comprimidos finais também reproduziu os oito corpos. Nessa execução os sete pedidos seguintes ao primeiro consumiram de 672 a 1.344 ms de CPU e o primeiro consumiu 7.547 ms. O maior RSS do processo foi de 331.210.752 bytes.
+
+## Pacote e franquia
+
+| Medida | Resultado |
+| --- | ---: |
+| Arquivos de entrada do upstream, incluindo os scripts | 35.346 arquivos, 201.942.454 bytes |
+| Pacotes comprimidos de dados e código Perl | 55 |
+| WASM | 14.262.343 bytes, 4.639.030 bytes em gzip |
+| Índice do sistema de arquivos do navegador | 371.971 bytes em gzip |
+| Arquivos estáticos de implantação, incluindo cópias para acesso por URL direta | 350, maior arquivo de 8 MiB |
+| Dados estáticos preparados | 231.348.095 bytes |
+| Script de entrega, medido no dry-run | 66,53 KiB (19,12 KiB em gzip) |
+
+Em 06/12/2026, a franquia era de 100.000 requisições por dia, 10 ms de CPU por invocação, 128 MB por isolate, 64 MiB de código descomprimido, 50 subrequisições por invocação e até 100 Workers. Por versão, a conta Free admite até 20.000 arquivos estáticos de até 25 MiB cada. Todos os pedidos deste app passam pelo Worker de autenticação e contam para a franquia. [Limites da Cloudflare](https://developers.cloudflare.com/workers/platform/limits/) e [roteamento dos recursos estáticos](https://developers.cloudflare.com/workers/static-assets/binding/).
+
+A consulta de 06/12/2026 às 16:06 UTC encontrou 5 Workers e 29 requisições acumuladas desde 00:00 UTC, com saldo de 99.971 no momento da consulta. O proprietário confirmou Workers Free no painel. A credencial de implantação recebeu HTTP 403 ao consultar as assinaturas. A publicação reaproveita o Worker e os quatro segredos. O consumo futuro depende do tráfego da conta.
+
+## Verificações locais
+
+- Os sete arquivos de testes upstream passaram nas 285 verificações em Perl. A comparação exaustiva das chaves temporais e do santoral no intervalo escolhido passou nos 146.097 dias.
+- O oráculo processa os mesmos parâmetros de leitura no CGI Perl em Linux. O teste Playwright executa o Worker de entrega, o WASM e os scripts de interface em Chromium, compara o corpo completo e intercepta pedidos de rede. A matriz percorre as oito horas, as edições e idiomas listados nos dois menus, rubricas, votiva, canto, leitura interlinear, apresentação móvel, comparação de versões e calendários mensal, diocesano e anual. O teste de formulário abre Tércia a partir das Laudes por POST.
+- Para iCal, identificadores e carimbos de tempo dependem da execução. A comparação confere os demais campos e exige 366 identificadores distintos em 2024. No arquivo entregue ao leitor, a fonte e os links de retorno apontam para o app privado.
+- O HTML bruto do CGI é comparado antes da apresentação. Na tela, a ponte adapta a inicialização do canto em páginas em que o upstream omite jQuery. Na janela de orações do Ofício, corrige o Javascript emitido com um limite de rolagem vazio e protege o redimensionamento quando a função está ausente. A suíte verifica a partitura SVG no DOM e as preferências da leitura interlinear. O atalho interlinear está comentado no HTML do upstream, por isso o teste chama a função original. As opções do menu continuam disponíveis.
+- O teste de autenticação usa chaves RSA locais e um provedor Google simulado. Confere PKCE, callback, assinatura do token, sessão da conta autorizada, retorno à leitura e HTTP 403 para outra conta. A verificação ao vivo usa requisições anônimas. O login Google interativo real cabe ao proprietário.
+- O leitor autorizado recebeu a página inicial (7.637 bytes), o próprio de 8 de dezembro em latim (17.517 bytes) e o PDF de rubricas em inglês (43.880.365 bytes) idênticos aos blobs Git. Dez rotas distintas de páginas, dados e runtime redirecionaram o visitante anônimo para o Google no workerd local.
+
+Os comandos para reproduzir as medições estão no [guia de implantação](../deploy/README.md).

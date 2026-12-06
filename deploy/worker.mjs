@@ -49,7 +49,8 @@ function randomToken() {
 
 async function login(env, secret, returnTo) {
   const state = randomToken(), nonce = randomToken(), verifier = randomToken();
-  const challenge = base64url.encode(await crypto.subtle.digest("SHA-256", encoder.encode(verifier)));
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(verifier));
+  const challenge = base64url.encode(new Uint8Array(digest));
   const transaction = await sign(secret, { state, nonce, verifier, returnTo }, "oauth", flowLifetime);
   const google = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   google.search = new URLSearchParams({
@@ -129,30 +130,35 @@ async function authorized(request, secret, allowedEmail) {
   }
 }
 
-export default {
-  async fetch(request, env) {
-    const url = new URL(request.url);
-    if (url.hostname !== new URL(origin).hostname) return new Response("Not found", { status: 404 });
-    if (url.origin !== origin) return redirect(origin + url.pathname + url.search);
+export function withLiturgicalContent(serve) {
+  return {
+    async fetch(request, env) {
+      const url = new URL(request.url);
+      if (url.hostname !== new URL(origin).hostname) return new Response("Not found", { status: 404 });
+      if (url.origin !== origin) return redirect(origin + url.pathname + url.search);
 
-    const allowedEmail = env.ALLOWED_EMAIL?.trim().toLowerCase();
-    if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !allowedEmail || !(env.SESSION_SECRET?.length >= 32)) {
-      return new Response("Acesso em configuração.", { status: 503 });
-    }
+      const allowedEmail = env.ALLOWED_EMAIL?.trim().toLowerCase();
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !allowedEmail || !(env.SESSION_SECRET?.length >= 32)) {
+        return new Response("Acesso em configuração.", { status: 503 });
+      }
 
-    const key = encoder.encode(env.SESSION_SECRET);
-    if (request.method === "GET" && url.pathname === callbackPath) {
-      return callback(request, url, env, key, allowedEmail);
-    }
-    if (request.method === "GET" && url.pathname === loginPath) return login(env, key, "/");
+      const key = encoder.encode(env.SESSION_SECRET);
+      if (request.method === "GET" && url.pathname === callbackPath) {
+        return callback(request, url, env, key, allowedEmail);
+      }
+      if (request.method === "GET" && url.pathname === loginPath) return login(env, key, "/");
 
-    if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("Origin") !== origin) {
-      return new Response("Origem inválida.", { status: 403 });
-    }
-    if (!await authorized(request, key, allowedEmail)) return login(env, key, url.href);
-    return new Response("O motor litúrgico está em adaptação.", {
-      status: 503,
-      headers: { "Cache-Control": "no-store" },
-    });
-  },
-};
+      if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("Origin") !== origin) {
+        return new Response("Origem inválida.", { status: 403 });
+      }
+      if (!await authorized(request, key, allowedEmail)) return login(env, key, url.href);
+      const result = await serve(request, env);
+      const headers = new Headers(result.headers);
+      if (headers.get("Cache-Control") !== "private, no-cache") headers.set("Cache-Control", "private, no-store");
+      headers.set("Referrer-Policy", "same-origin");
+      return new Response(request.method === "HEAD" ? null : result.body, { status: result.status, headers });
+    },
+  };
+}
+
+export default withLiturgicalContent(() => new Response("O motor litúrgico está em adaptação.", { status: 503 }));

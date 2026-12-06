@@ -1,0 +1,10 @@
+[
+  {"id":"advent-lauds","page":"horas/officium.pl","params":{"date1":"12-08-2024","command":"prayLaudes","version":"Rubrics 1960 - 1960","lang2":"English"},"markers":["In Conceptione Immaculata","Dominica II Adventus","Benedictus"]},
+  {"id":"advent-mass","page":"missa/missa.pl","params":{"date1":"12-08-2024","command":"praySanctaMissa","version":"Rubrics 1960 - 1960","lang2":"English"},"markers":["Immaculata","Introitus","Dominica II Adventus"]},
+  {"id":"easter-lauds","page":"horas/officium.pl","params":{"date1":"04-05-2026","command":"prayLaudes","version":"Rubrics 1960 - 1960","lang2":"Portugues"},"markers":["Dominica Resurrectionis","Benedictus"]},
+  {"id":"easter-mass","page":"missa/missa.pl","params":{"date1":"04-05-2026","command":"praySanctaMissa","version":"Rubrics 1960 - 1960","lang2":"Portugues"},"markers":["Dominica Resurrectionis","Introitus"]},
+  {"id":"feria-lauds","page":"horas/officium.pl","params":{"date1":"12-02-2026","command":"prayLaudes","version":"Divino Afflatu - 1954","lang2":"Latin"},"markers":["Benedictus"]},
+  {"id":"feria-mass","page":"missa/missa.pl","params":{"date1":"12-02-2026","command":"praySanctaMissa","version":"Divino Afflatu - 1954","lang2":"Latin"},"markers":["Introitus"]},
+  {"id":"vespers","page":"horas/officium.pl","params":{"date1":"12-07-2024","command":"prayVespera","version":"Rubrics 1960 - 1960","lang2":"English"},"markers":["Magnificat","Immaculata"]},
+  {"id":"calendar","page":"horas/kalendar.pl","params":{"date1":"12-08-2024","kmonth":"12","kyear":"2024","version":"Rubrics 1960 - 1960"},"markers":["Immaculata","Dominica"]}
+]

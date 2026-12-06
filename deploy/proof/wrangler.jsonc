@@ -1,0 +1,15 @@
+{
+  "name": "pp-officium-local-proof",
+  "main": "worker.ts",
+  "compatibility_date": "2026-12-02",
+  "workers_dev": false,
+  "preview_urls": false,
+  "dev": {"host": "pp-officium.cdm-augusto.workers.dev", "upstream_protocol": "https"},
+  "assets": {
+    "directory": "./generated/assets",
+    "binding": "ASSETS",
+    "run_worker_first": true,
+    "html_handling": "none",
+    "not_found_handling": "none"
+  }
+}
