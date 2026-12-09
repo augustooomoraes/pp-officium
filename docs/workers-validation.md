@@ -14,7 +14,7 @@ O ponto de partida do fork é `407a6d028758b7926907c723df374a5ed7c6fa30`. A refe
 
 A prova em TypeScript implementa as chaves de `Date.pm` e compara cada dia de 1800 a 2199. Para a geração completa, o proprietário aprovou executar o interpretador Perl compilado para WebAssembly no navegador. Isso mantém em uso as mesmas regras de ocorrência, concorrência, textos e opções que produziram a referência nativa.
 
-O Worker entrega a página inicial, o motor e os dados somente após validar a sessão. Uma thread dedicada do navegador monta um sistema de arquivos virtual e carrega por demanda pacotes comprimidos, selecionados pelas leituras do CGI. Pedidos diretos de textos usam índices de offsets e leituras por intervalo. Os PDFs grandes são transmitidos em partes. Cada cálculo recebe o formulário e os cookies de preferência da sessão de leitura. Os dados cabem em Workers Static Assets e o app dispensa banco de dados.
+O Worker entrega a página inicial, o motor e os dados somente após validar a sessão. Uma thread dedicada do navegador monta um sistema de arquivos virtual e carrega por demanda pacotes comprimidos, selecionados pelas leituras do CGI. Pedidos diretos de textos usam índices de offsets e leituras por intervalo. Os PDFs grandes são transmitidos em partes. Cada cálculo recebe o formulário e os cookies de preferência da sessão de leitura. Workers Static Assets fornece todos os dados litúrgicos. O Durable Object SQLite guarda exclusivamente a lista de convidados.
 
 ## Prova de viabilidade local
 

@@ -16,8 +16,11 @@ config.assets.directory = fileURLToPath(new URL("generated/assets", import.meta.
 config.dev = {host:new URL(origin).host, upstream_protocol:"https"};
 config.vars = {ALLOWED_EMAIL:email, SESSION_SECRET:secret, GOOGLE_CLIENT_ID:"local-id", GOOGLE_CLIENT_SECRET:"local-client"};
 const server = createTestHarness({workers:[{config}]});
-const session = await new SignJWT({sub:"test-reader", email}).setProtectedHeader({alg:"HS256"})
-  .setIssuedAt().setIssuer(origin).setAudience("session").setExpirationTime("1h").sign(new TextEncoder().encode(secret));
+function makeSession(email, sub) {
+  return new SignJWT({sub, email}).setProtectedHeader({alg:"HS256"})
+    .setIssuedAt().setIssuer(origin).setAudience("session").setExpirationTime("1h").sign(new TextEncoder().encode(secret));
+}
+const session = await makeSession(email, "test-owner");
 const requested = process.argv.slice(2);
 const cases = JSON.parse(readFileSync(new URL("reference/browser-cases.json", import.meta.url)))
   .filter(test => !requested.length || requested.includes(test.id));
@@ -37,6 +40,31 @@ try {
   }
   console.log(direct.length, "rotas exigem login no Worker de entrega.");
   const credentials = {Cookie:"__Host-officium-session=" + session};
+  for (const path of ["/_engine/perl.wasm.gz", "/_packs/" + manifest.groups.program[0].name]) {
+    const asset = await server.fetch(origin + path, {headers:credentials, redirect:"manual"});
+    assert.equal(asset.status, 200, path);
+    assert.equal(asset.headers.get("cache-control"), "private, no-cache");
+    const etag = asset.headers.get("etag");
+    assert(etag, path);
+    await asset.arrayBuffer();
+    const conditional = {"If-None-Match":etag};
+    const validated = await server.fetch(origin + path, {headers:{...credentials,...conditional}, redirect:"manual"});
+    assert.equal(validated.status, 304, path);
+    assert.equal((await validated.arrayBuffer()).byteLength, 0);
+    const denied = await server.fetch(origin + path, {headers:conditional, redirect:"manual"});
+    assert.equal(denied.status, 303, path);
+    console.log(path, "ETag, 304 sem corpo com sessão, 303 sem sessão.");
+  }
+  const readingPath = "/cgi-bin/horas/officium.pl?command=prayLaudes";
+  const reading = await server.fetch(origin + readingPath, {headers:credentials});
+  assert.equal(reading.headers.get("cache-control"), "private, no-store");
+  await reading.text();
+  assert.equal((await server.fetch(origin + "/api/reader-access")).status, 401);
+  const ownerMutation = {method:"DELETE", headers:{...credentials,Origin:origin}, body:new URLSearchParams({email})};
+  assert.equal((await server.fetch(origin + "/api/reader-access", ownerMutation)).status, 409);
+  assert.equal((await server.fetch(origin + "/api/reader-access", {
+    ...ownerMutation, headers:{...credentials,Origin:"https://not-the-app.example.test"},
+  })).status, 403);
   for (const path of ["/www/horas/Latin/Sancti/12-08.txt", "/www/horas/Vietnamice/Psalterium/Special/Prima%20Special.txt",
     "/www/horas/Help/Rubrics/EnglishDORubrics.pdf", "/"]) {
     const result = await server.fetch(origin + path, {headers:credentials, redirect:"manual"});
@@ -47,7 +75,9 @@ try {
     console.log(path, bytes.length, "bytes iguais ao Git.");
   }
   browser = await chromium.launch(process.env.CHROMIUM_PATH ? {executablePath:process.env.CHROMIUM_PATH} : {});
-  const context = await browser.newContext({serviceWorkers:"block"});
+  const context = await browser.newContext({
+    serviceWorkers:"block", viewport:{width:412,height:915}, isMobile:true, hasTouch:true,
+  });
   const external = new Set();
   let requests = 0, delivered = 0;
   await context.route("**/*", async route => {
@@ -129,6 +159,52 @@ try {
       const reply = await next;
       assert.match(reply.result.html, /Ad Tertiam|Ad Tertia|Divinum Officium Tertia/i);
       console.log("Formulário: Laudes → Tertia por POST, com cookies litúrgicos.");
+      const access = page.getByRole("link", {name:"Gerenciar acessos"});
+      await access.waitFor();
+      const bar = page.getByRole("navigation", {name:"Administração do pp-officium"});
+      await page.evaluate(() => window.scrollTo(0, 500));
+      await page.waitForFunction(() => document.querySelector("#officium-access-bar").getBoundingClientRect().bottom <= 0);
+      await page.evaluate(() => window.scrollTo(0, 380));
+      await page.waitForFunction(() => document.querySelector("#officium-access-bar").getBoundingClientRect().top >= 0);
+      const position = await page.evaluate(() => window.scrollY);
+      const underlying = await page.locator("form").first().elementHandle();
+      const startingRequests = requests;
+      await access.click();
+      const back = page.getByRole("button", {name:"Voltar para Terça do dia 08/12/2024"});
+      await back.waitFor();
+      await page.getByText("Nenhuma conta convidada.").waitFor();
+      await page.getByLabel("E-mail da conta Google").fill("Invited@Example.Test");
+      await page.getByRole("button", {name:"Liberar acesso"}).click();
+      await page.getByText("Acesso liberado.").waitFor();
+      const invited = "invited@example.test";
+      await page.getByText(invited, {exact:true}).waitFor();
+      const accessStore = (await server.getWorker().getEnv()).READER_ACCESS.getByName("readers");
+      const guest = {Cookie:"__Host-officium-session=" + await makeSession(invited, "test-guest")};
+      assert.equal((await server.fetch(origin + readingPath, {headers:guest, redirect:"manual"})).status, 303);
+      assert.equal(await accessStore.permits(invited, "test-guest", true), true);
+      assert.equal(await accessStore.permits(invited, "other-account", true), false);
+      const guestReading = await server.fetch(origin + readingPath, {headers:guest, redirect:"manual"});
+      assert.equal(guestReading.status, 200);
+      assert.match(await guestReading.text(), /"owner":false/);
+      assert.equal((await server.fetch(origin + "/api/reader-access", {headers:guest})).status, 403);
+      assert.equal((await server.fetch(origin + "/api/reader-access", {
+        method:"POST", headers:{...guest,Origin:origin}, body:new URLSearchParams({email:"other@example.test"}),
+      })).status, 403);
+      await page.getByRole("button", {name:"Revogar acesso de " + invited}).click();
+      await page.getByText("Acesso revogado.").waitFor();
+      assert.equal((await server.fetch(origin + readingPath, {headers:guest, redirect:"manual"})).status, 303);
+      assert.equal((await server.fetch(origin + "/_engine/render.js", {headers:guest, redirect:"manual"})).status, 303);
+      await back.click();
+      await back.waitFor({state:"hidden"});
+      const returned = await page.locator("form").first().elementHandle();
+      assert(await underlying.evaluate((form, after) => form === after, returned));
+      assert.equal(await page.evaluate(() => window.scrollY), position);
+      assert.equal(requests - startingRequests, 3, "Apenas listagem, concessão e revogação usam a rede");
+      await access.click();
+      await page.getByText("Nenhuma conta convidada.").waitFor();
+      await page.goBack();
+      await back.waitFor({state:"hidden"});
+      console.log("Painel: barra acompanha a rolagem, somente proprietário gerencia, sessão revogada perde acesso e volta preserva leitura, dia e posição.");
     }
     if (id === "chant") {
       await page.locator('[id^="GCHANT"] svg').first().waitFor({state:"attached"});

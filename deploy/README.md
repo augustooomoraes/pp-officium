@@ -1,10 +1,12 @@
 # Divinum Officium no Cloudflare Workers Free
 
-Endereço do app: <https://pp-officium.cdm-augusto.workers.dev>. O login Google retorna a <https://pp-officium.cdm-augusto.workers.dev/oauth2/callback>. A conta é `cdm.augusto`, o Worker é `pp-officium` e o único binding da aplicação é `ASSETS`.
+Endereço do app: <https://pp-officium.cdm-augusto.workers.dev>. O login Google retorna a <https://pp-officium.cdm-augusto.workers.dev/oauth2/callback>. A conta é `cdm.augusto` e o Worker é `pp-officium`. O binding `ASSETS` serve os arquivos e `READER_ACCESS` aponta para o Durable Object SQLite que guarda a lista de convidados.
 
 O Worker autentica cada pedido, inclusive revalidações de cache de arquivos estáticos. Depois do login, o navegador carrega o interpretador WebAssembly e os pacotes de que a leitura precisa. O motor usa o Perl e os dados do upstream `466cc680317df5cac828ee9a427801a6598177e0` e gera o conteúdo para a data, o idioma, as rubricas e as preferências do leitor. O computador do proprietário só participa da construção, comparação e publicação. A execução requer um navegador com JavaScript, WebAssembly, Web Workers e `DecompressionStream`.
 
 O login usa OAuth 2.0 e OpenID Connect, PKCE S256, state, nonce, validação da assinatura do Google, e-mail autorizado e cookie de sessão Secure, HttpOnly e SameSite=Lax. A configuração mantém os segredos existentes `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `ALLOWED_EMAIL` e `SESSION_SECRET`. O código de autorização está em `worker.mjs`. A configuração usa `run_worker_first` para todo o domínio e desativa URLs de prévia. A geração e a leitura dos textos usam a mesma origem.
+
+`ALLOWED_EMAIL` identifica o único superadmin. Na barra **Gerenciar acessos**, ele pode liberar ou revogar uma conta pelo e-mail. No primeiro login, o convite ativo é vinculado ao identificador da conta Google. Os pedidos seguintes de convidados consultam a lista para que a revogação se aplique também a sessões abertas. A publicação do Worker aplica a migração `reader-access-v1` e cria a classe SQLite compatível com Workers Free. Se o consentimento OAuth estiver em modo de teste, o Google também exige que o convidado esteja na lista de usuários de teste.
 
 ## Construir e conferir
 

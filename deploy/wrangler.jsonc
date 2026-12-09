@@ -5,6 +5,10 @@
   "compatibility_date": "2026-12-02",
   "workers_dev": true,
   "preview_urls": false,
+  "durable_objects": {
+    "bindings": [{"name": "READER_ACCESS", "class_name": "ReaderAccess"}]
+  },
+  "migrations": [{"tag": "reader-access-v1", "new_sqlite_classes": ["ReaderAccess"]}],
   "assets": {
     "directory": "./proof/generated/assets",
     "binding": "ASSETS",

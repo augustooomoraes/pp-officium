@@ -4,6 +4,7 @@ const origin = "https://pp-officium.cdm-augusto.workers.dev";
 const callbackPath = "/oauth2/callback";
 const callbackUrl = origin + callbackPath;
 const loginPath = "/auth/google";
+const accessPath = "/api/reader-access";
 const oauthCookie = "__Host-officium-oauth";
 const sessionCookie = "__Host-officium-session";
 const flowLifetime = 600;
@@ -108,26 +109,69 @@ async function callback(request, url, env, secret, allowedEmail) {
         (identity.azp && identity.azp !== env.GOOGLE_CLIENT_ID)) {
       return fail(400, "O Google não confirmou a identidade.");
     }
-    if (typeof identity.email !== "string" || identity.email.toLowerCase() !== allowedEmail) {
+    const email = typeof identity.email === "string" ? identity.email.toLowerCase() : "";
+    if (!email || typeof identity.sub !== "string") return fail(400, "O Google não confirmou a identidade.");
+    let role;
+    try {
+      role = await readerRole(env, allowedEmail, email, identity.sub, true);
+    } catch {
+      return fail(503, "O controle de acesso está temporariamente indisponível.");
+    }
+    if (!role) {
       return fail(403, "Esta conta Google não tem acesso.");
     }
 
-    const session = await sign(secret, { sub: identity.sub, email: allowedEmail }, "session", sessionLifetime);
+    const session = await sign(secret, { sub: identity.sub, email }, "session", sessionLifetime);
     return redirect(flow.returnTo, [clearFlow, cookie(sessionCookie, session, sessionLifetime)]);
   } catch {
     return fail(400, "Não foi possível concluir o login.");
   }
 }
 
-async function authorized(request, secret, allowedEmail) {
+async function identityFromSession(request, secret) {
   const token = readCookie(request, sessionCookie);
-  if (!token) return false;
+  if (!token) return null;
   try {
     const { payload } = await verify(secret, token, "session");
-    return typeof payload.sub === "string" && payload.email === allowedEmail;
+    return typeof payload.sub === "string" && typeof payload.email === "string" ? payload : null;
   } catch {
-    return false;
+    return null;
   }
+}
+
+function readerAccess(env) {
+  return env.READER_ACCESS?.getByName("readers");
+}
+
+async function readerRole(env, owner, email, subject, signingIn = false) {
+  if (email === owner) return "owner";
+  if (await readerAccess(env)?.permits(email, subject, signingIn)) return "reader";
+  return null;
+}
+
+function accessResult(data, status = 200, extraHeaders = {}) {
+  return Response.json(data, {
+    status, headers: {"Cache-Control":"private, no-store", "Referrer-Policy":"same-origin", ...extraHeaders},
+  });
+}
+
+async function manageReaders(request, env, owner) {
+  const access = readerAccess(env);
+  if (!access) return accessResult({error:"O controle de acesso está indisponível."}, 503);
+  if (request.method === "GET") return accessResult({readers:await access.list()});
+  if (request.method !== "POST" && request.method !== "DELETE") {
+    return accessResult({error:"Método inválido."}, 405, {Allow:"GET, POST, DELETE"});
+  }
+  const form = await request.formData().catch(() => null);
+  const value = form?.get("email");
+  const email = typeof value === "string" ? value.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+$/.test(email)) {
+    return accessResult({error:"Informe um e-mail válido."}, 400);
+  }
+  if (email === owner) return accessResult({error:"O acesso do proprietário é fixo."}, 409);
+  if (request.method === "POST") await access.grant(email);
+  else await access.revoke(email);
+  return accessResult({readers:await access.list()});
 }
 
 export function withLiturgicalContent(serve) {
@@ -151,8 +195,28 @@ export function withLiturgicalContent(serve) {
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("Origin") !== origin) {
         return new Response("Origem inválida.", { status: 403 });
       }
-      if (!await authorized(request, key, allowedEmail)) return login(env, key, url.href);
-      const result = await serve(request, env);
+      const isAccess = url.pathname === accessPath;
+      const identity = await identityFromSession(request, key);
+      if (isAccess) {
+        if (!identity) return accessResult({error:"Entre novamente com Google."}, 401);
+        if (identity.email !== allowedEmail) return accessResult({error:"Somente o proprietário pode gerenciar acessos."}, 403);
+        try {
+          return await manageReaders(request, env, allowedEmail);
+        } catch {
+          return accessResult({error:"O controle de acesso está temporariamente indisponível."}, 503);
+        }
+      }
+
+      let role;
+      try {
+        role = identity && await readerRole(env, allowedEmail, identity.email, identity.sub);
+      } catch {
+        return new Response("O controle de acesso está temporariamente indisponível.", {
+          status:503, headers:{"Cache-Control":"private, no-store"},
+        });
+      }
+      if (!role) return login(env, key, url.href);
+      const result = await serve(request, env, role);
       const headers = new Headers(result.headers);
       if (headers.get("Cache-Control") !== "private, no-cache") headers.set("Cache-Control", "private, no-store");
       headers.set("Referrer-Policy", "same-origin");

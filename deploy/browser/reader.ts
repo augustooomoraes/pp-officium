@@ -1,3 +1,5 @@
+import {installReaderAccess} from "./access.ts";
+
 const data = JSON.parse(document.getElementById("request")!.textContent!);
 const status = document.getElementById("status")!;
 function saveCookies(cookies: string[]) {
@@ -65,5 +67,10 @@ renderer.onmessage = ({data: reply}) => {
       "document.querySelectorAll('.GABC').forEach(function(gabcSource, gabcidx) {")
     .replace('$("body").on("resize", layoutChant());', ''));
   document.close();
+  if (data.owner && /^(?:horas\/[CP]?officium|missa\/C?missa)\.pl$/.test(data.page)) {
+    if (document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => installReaderAccess(data.page), {once:true});
+    } else installReaderAccess(data.page);
+  }
 };
 renderer.postMessage({...data, cookies:document.cookie});
