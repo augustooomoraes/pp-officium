@@ -216,7 +216,11 @@ export function withLiturgicalContent(serve) {
         });
       }
       if (!role) return login(env, key, url.href);
-      const result = await serve(request, env, role);
+      const result = await serve(request, env, role, async () => {
+        const signingKey = await crypto.subtle.importKey("raw", key, {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
+        const account = encoder.encode(JSON.stringify(["reading-cache", identity.sub, identity.email]));
+        return base64url.encode(new Uint8Array(await crypto.subtle.sign("HMAC", signingKey, account)));
+      });
       const headers = new Headers(result.headers);
       if (headers.get("Cache-Control") !== "private, no-cache") headers.set("Cache-Control", "private, no-store");
       headers.set("Referrer-Policy", "same-origin");

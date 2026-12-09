@@ -67,7 +67,7 @@ O cache HTTP privado pode guardar o WASM, o índice e os pacotes de dados. A dir
 
 Ao fechar o Chrome e reabrir o mesmo perfil em um ensaio local das Laudes de 08/12/2024, houve 15 pedidos da página e do motor nas duas aberturas. Na segunda, 14 retornaram `304`, incluindo o WASM. O total dos corpos das respostas caiu de 10.247.203 bytes para 546 bytes. A política de descarte em Chrome e Brave no aparelho depende do navegador e do armazenamento disponível.
 
-O porte cria uma thread de geração por leitura. Nela, o mapa de pacotes descomprimidos evita carregar o mesmo pacote duas vezes durante o cálculo. Esse mapa termina junto com a thread. O HTML que o Perl produz fica na página aberta. O `localStorage` do upstream guarda preferências, como palavras aprendidas e uma opção de canto. Quando o sistema encerra o navegador, recuperar os bytes pelo cache HTTP ainda deixa a revalidação, a preparação do WASM e a geração da leitura.
+Antes do IndexedDB, o porte criava uma thread de geração por leitura. O mapa de pacotes descomprimidos evitava carregar o mesmo pacote duas vezes durante o cálculo e terminava junto com a thread. O HTML produzido ficava na página aberta. O `localStorage` do upstream guarda preferências, como palavras aprendidas e uma opção de canto. Após encerrar o navegador, recuperar os bytes pelo cache HTTP ainda exigia revalidação, preparação do WASM e geração da leitura.
 
 | Opção | Efeito |
 | --- | --- |
@@ -75,7 +75,9 @@ O porte cria uma thread de geração por leitura. Nela, o mapa de pacotes descom
 | Reutilizar o motor e os pacotes em memória durante a navegação | Evita recompilar e descomprimir parte dos dados ao trocar de hora na mesma sessão. Requer manter a thread viva entre leituras e perde o ganho quando o sistema encerra o navegador. |
 | Pré-gerar horas em segundo plano | Pode acelerar a primeira abertura de outra hora, com custo antecipado de CPU, bateria e eventualmente rede. Todas as horas exigem cálculos separados, mesmo quando compartilham pacotes. Um ensaio com a próxima hora provável, após a primeira leitura, permite medir o benefício antes de considerar o dia inteiro. |
 
-Para a reabertura que motivou a tarefa, a primeira opção é a que reaproveita a leitura pronta. O retorno do painel de acessos usa a própria página que continua aberta e preserva a leitura sem depender de armazenamento em disco.
+O proprietário escolheu IndexedDB. O leitor guarda até 24 páginas completas do Ofício e da Missa por perfil do navegador, com até 256 KiB de HTML por entrada. A chave inclui conta, revisão do leitor e dos dados, parâmetros, contexto de dia e cookies de preferência. O Worker confirma a sessão antes de entregar a página que consulta o cache. O HTML encontrado segue pelo mesmo código de apresentação e dispensa a criação do gerador. Quando o armazenamento está bloqueado ou os dados mudam, a leitura segue pelo motor. O retorno do painel de acessos usa a página que continua aberta.
+
+A pré-geração da próxima hora foi registrada no backlog do pp-board como `OFFICIUM-AVALIAR-PRE`.
 
 ## Produção em 06/12/2026
 

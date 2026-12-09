@@ -20,10 +20,13 @@ node proof/calendar-check.mjs
 node proof/login-check.mjs
 npx playwright-core install chromium
 node proof/browser-check.mjs
+node proof/cache-check.mjs
 npx wrangler deploy --dry-run --outdir .private/release-bundle
 ```
 
 O build aceita `--cgi /caminho/CGI.pm` para usar uma instalação específica. O oráculo usa os módulos indicados em `PERL5LIB`, se configurado. Para usar um Chromium instalado, defina `CHROMIUM_PATH`. Para executar apenas uma comparação, use, por exemplo, `node proof/browser-check.mjs advent-lauds`. A prova que executa a geração dentro de um workerd local usa `node proof/verify.mjs`. As saídas geradas ficam em `proof/generated/` e `proof/reference/`.
+
+O build também identifica a revisão do leitor, do motor e dos pacotes. Depois que o Worker valida a sessão e entrega a página, o navegador usa essa revisão para procurar uma leitura pronta em IndexedDB. O teste `cache-check.mjs` reabre o mesmo perfil do Chromium e verifica o reaproveitamento sem chamar o motor.
 
 ## Publicar e verificar
 

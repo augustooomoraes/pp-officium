@@ -8,6 +8,16 @@ export function isPage(name: string): name is Page {
   return entryPoints.some(page => page === name);
 }
 
+export function isReadingPage(page: string) {
+  return /^(?:horas\/[CP]?officium|missa\/C?missa)\.pl$/.test(page);
+}
+
+export function isCacheableReading(page: string, query: URLSearchParams) {
+  const commands = query.getAll("command");
+  return isReadingPage(page) && !query.has("content") && commands.length <= 1 &&
+    /^(?:|pray(?:Matutinum|Laudes|Prima|Tertia|Sexta|Nona|Vespera|Completorium|Omnes|Plures|SanctaMissa))$/.test(commands[0] ?? "");
+}
+
 // POSIX in the WASI build doesn't export floor. The upstream module imports it
 // explicitly and the CGI layout expects the default POSIX export.
 const bootstrap = `
