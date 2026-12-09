@@ -98,7 +98,9 @@ try {
     window.Worker = class extends Native {
       constructor(...args) {
         super(...args);
-        this.addEventListener("message", ({data}) => window.reportRender(data));
+        this.addEventListener("message", ({data}) => {
+          if (data.result || data.error) window.reportRender(data);
+        });
       }
     };
   });

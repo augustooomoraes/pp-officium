@@ -21,7 +21,7 @@ const server = createTestHarness({workers:[{config}]});
 const profile = mkdtempSync(join(generated, "reading-cache-profile-"));
 const path = "/cgi-bin/horas/officium.pl?";
 const params = new URLSearchParams({date1:"12-08-2024", command:"prayLaudes", version:"Rubrics 1960 - 1960", lang2:"English"});
-let versionOverride, context, page;
+let versionOverride, intercept, context, page;
 let requests = [];
 
 async function session(email, subject) {
@@ -43,6 +43,7 @@ async function startBrowser() {
     const url = new URL(input.url());
     if (url.origin !== origin) return route.abort();
     requests.push(url.pathname);
+    if (await intercept?.(route, url)) return;
     const res = await server.fetch(url.href, {
       method:input.method(), headers:await input.allHeaders(), body:input.postDataBuffer() ?? undefined, redirect:"manual",
     });
@@ -106,6 +107,68 @@ try {
   assert(requests.includes("/cgi-bin/horas/officium.pl"), "A reabertura valida a sessão no Worker");
   assert(requests.includes("/_engine/reader.js"), "A reabertura carrega apenas a ponte e os recursos de apresentação");
   console.log("Chrome reaberto: leitura pronta, sessão validada e nenhum pedido do gerador, do WASM, do índice ou dos pacotes.");
+
+  const following = new URLSearchParams(params);
+  following.set("date1", "12-10-2024");
+  const followingUrl = origin + path + following;
+  const wasm = Promise.withResolvers();
+  const packs = Promise.withResolvers();
+  intercept = async (route, url) => {
+    if (url.pathname === "/_engine/perl.wasm.gz") await wasm.promise;
+    if (!url.pathname.startsWith("/_packs/")) return false;
+    await packs.promise;
+    await route.fulfill({status:503, body:"Unavailable"});
+    return true;
+  };
+  try {
+    await page.evaluate(href => {
+      const link = document.createElement("a");
+      link.href = href;
+      link.click();
+    }, followingUrl);
+    const progress = page.getByRole("progressbar");
+    await page.getByRole("status").getByText("1 de 2 recursos prontos", {exact:false}).waitFor();
+    assert.equal(await progress.getAttribute("value"), "1");
+    assert.equal(await progress.getAttribute("max"), "2");
+    wasm.resolve();
+    await page.getByRole("status").getByText("Gerando a página", {exact:false}).waitFor();
+    assert.equal(await progress.getAttribute("value"), null);
+    packs.resolve();
+    await page.getByRole("alert").getByText("os textos litúrgicos (HTTP 503)", {exact:false}).waitFor();
+    await progress.waitFor({state:"hidden"});
+    await page.getByRole("button", {name:"Voltar à leitura anterior"}).click();
+    await page.waitForURL(origin + path + params);
+    await page.waitForFunction(() => document.title === "Divinum Officium Laudes" && document.forms.length > 0);
+  } finally {
+    wasm.resolve();
+    packs.resolve();
+  }
+
+  intercept = async (route, url) => {
+    if (url.pathname !== "/_engine/files.json.gz") return false;
+    await route.fulfill({status:503, body:"Unavailable"});
+    return true;
+  };
+  await page.goto(followingUrl);
+  await page.getByRole("alert").getByText("o índice litúrgico (HTTP 503)", {exact:false}).waitFor();
+  intercept = undefined;
+  requests = [];
+  await page.getByRole("button", {name:"Tentar novamente"}).click();
+  await page.waitForFunction(() => document.title === "Divinum Officium Laudes" && document.forms.length > 0);
+  assert(usedRenderer(), "A nova tentativa cria outro gerador");
+  assert(!requests.includes("/cgi-bin/horas/officium.pl"), "A nova tentativa reaproveita os parâmetros da página");
+
+  intercept = async (route, url) => {
+    if (url.pathname !== "/_engine/reader.js") return false;
+    await route.abort();
+    return true;
+  };
+  await page.goto(origin + path + params);
+  await page.getByRole("alert").getByText("Não foi possível iniciar o leitor.", {exact:false}).waitFor();
+  intercept = undefined;
+  await page.getByRole("button", {name:"Recarregar página"}).click();
+  await page.waitForFunction(() => document.title === "Divinum Officium Laudes" && document.forms.length > 0);
+  console.log("Abertura: progresso do motor e do índice, etapa de geração, falhas de índice e de pacote, nova tentativa, volta à leitura em cache e recarga após falha do script inicial.");
 
   const readers = (await server.getWorker().getEnv()).READER_ACCESS.getByName("readers");
   await readers.grant(guest);

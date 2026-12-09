@@ -1,10 +1,23 @@
 import {installReaderAccess} from "./access.ts";
 import {cachedReading, readingDay, readingKey, readingPreferences, storeReading} from "./reading-cache.ts";
-import {isReadingPage} from "../engine/cgi.ts";
+import {isCacheableReading, isReadingPage} from "../engine/cgi.ts";
+import type {RenderProgress} from "./render.ts";
 
 const data = JSON.parse(document.getElementById("request")!.textContent!);
+const loading = document.getElementById("loading")!;
 const status = document.getElementById("status")!;
+const progressBar = document.querySelector<HTMLProgressElement>("#reading-progress")!;
+const errorBox = document.getElementById("reading-error")!;
+const errorText = document.getElementById("reading-error-text")!;
+const retry = document.querySelector<HTMLButtonElement>("#reading-retry")!;
+const back = document.querySelector<HTMLButtonElement>("#reading-back")!;
 type ReadingResult = {html: string; type: string; cookies: string[]; disposition?: string};
+
+class ReadingError extends Error {
+  constructor(message: string, readonly reload = false) {
+    super(message);
+  }
+}
 
 function saveCookies(cookies: string[]) {
   for (const cookie of cookies) {
@@ -12,22 +25,46 @@ function saveCookies(cookies: string[]) {
   }
 }
 
-function renderJob(job: {page: string; query: string}, cookies: string): Promise<ReadingResult> {
+function renderJob(job: {page: string; query: string}, cookies: string, report?: (progress: RenderProgress) => void): Promise<ReadingResult> {
   return new Promise((resolve, reject) => {
+    if (typeof Worker === "undefined") {
+      throw new ReadingError("Este navegador não consegue executar o motor litúrgico. Atualize-o ou abra a página em outro navegador.");
+    }
     const worker = new Worker("/_engine/render.js", {type:"module"});
-    const fail = (message: string) => {
+    const close = () => {
+      clearTimeout(timeout);
       worker.terminate();
-      reject(new Error(message));
     };
-    worker.onerror = event => fail(event.message || "Recarregue a página para tentar novamente.");
-    worker.onmessageerror = () => fail("Não foi possível receber a leitura.");
+    const fail = (message: string, reload = false) => {
+      close();
+      reject(new ReadingError(message, reload));
+    };
+    const timeout = setTimeout(() => fail("A página demorou demais para abrir. Confira a conexão e tente novamente."), 120_000);
+    worker.onerror = () => fail("Não foi possível iniciar o motor litúrgico. Confira a conexão e tente novamente.");
+    worker.onmessageerror = () => fail("Não foi possível receber a página gerada. Tente novamente.");
     worker.onmessage = ({data}) => {
-      if (data.error) return fail(data.error);
-      worker.terminate();
+      if (data.progress !== undefined) return report?.(data.progress);
+      if (data.error) return fail(data.error, data.reload);
+      close();
       resolve(data.result);
     };
-    worker.postMessage({page:job.page, query:job.query, cookies});
+    try {
+      worker.postMessage({page:job.page, query:job.query, cookies, reportProgress:Boolean(report)});
+    } catch {
+      fail("Não foi possível iniciar a geração da página. Tente novamente.");
+    }
   });
+}
+
+function showProgress(progress: RenderProgress) {
+  if (progress === "generating") {
+    progressBar.removeAttribute("value");
+    status.textContent = "Gerando a página e carregando os textos necessários…";
+  } else {
+    progressBar.max = 2;
+    progressBar.value = progress;
+    status.textContent = `Carregando o motor e o índice litúrgico (${progress} de 2 recursos prontos)…`;
+  }
 }
 
 // The original interlinear toggle makes a background CGI form submission to
@@ -75,6 +112,7 @@ function downloadCalendar(result: ReadingResult) {
   link.download = /filename="([^"]+)"/i.exec(result.disposition ?? "")?.[1] || "calendarium.ics";
   link.textContent = "Baixar calendário";
   status.replaceChildren(link);
+  progressBar.hidden = true;
   link.click();
 }
 
@@ -90,7 +128,8 @@ async function openReading() {
   }
 
   const storeKey = unchanged() ? key : undefined;
-  const result = await renderJob(data, document.cookie);
+  showProgress(0);
+  const result = await renderJob(data, document.cookie, showProgress);
   saveCookies(result.cookies);
   if (result.type.startsWith("text/calendar")) {
     downloadCalendar(result);
@@ -104,6 +143,35 @@ async function openReading() {
   showReading(result.html);
 }
 
-void openReading().catch(error => {
-  status.textContent = "Não foi possível abrir a página. " + (error instanceof Error ? error.message : String(error));
-});
+async function showFailure(error: unknown) {
+  const reload = error instanceof ReadingError && error.reload;
+  errorText.textContent = navigator.onLine === false ? "Sem conexão. Reconecte-se e tente novamente." :
+    error instanceof ReadingError ? error.message : "Não foi possível abrir a página litúrgica. Tente novamente.";
+  retry.textContent = reload ? "Recarregar página" : "Tentar novamente";
+  retry.onclick = reload ? () => location.reload() : startReading;
+  loading.hidden = true;
+  errorBox.hidden = false;
+
+  if (!data.cache || !document.referrer || history.length < 2) return;
+  const previous = new URL(document.referrer);
+  const prefix = "/cgi-bin/";
+  if (previous.origin !== location.origin || previous.href === location.href || !previous.pathname.startsWith(prefix)) return;
+  const page = previous.pathname.slice(prefix.length);
+  if (!isCacheableReading(page, previous.searchParams)) return;
+  const key = await readingKey(data.cache, page, previous.searchParams.toString(), readingDay(), readingPreferences(document.cookie));
+  if (key && await cachedReading(key) !== undefined && !errorBox.hidden) {
+    back.hidden = false;
+    back.onclick = () => history.back();
+  }
+}
+
+function startReading() {
+  errorBox.hidden = true;
+  back.hidden = true;
+  loading.hidden = false;
+  status.textContent = "Preparando a página litúrgica…";
+  progressBar.removeAttribute("value");
+  void openReading().catch(showFailure);
+}
+
+startReading();
