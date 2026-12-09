@@ -61,6 +61,22 @@ No navegador local, a memória linear WASM variou de 33.554.432 a 49.610.752 byt
 
 Os comandos para reproduzir as medições estão no [guia de implantação](../deploy/README.md).
 
+## Cache ao reabrir o navegador
+
+O cache HTTP privado pode guardar o WASM, o índice e os pacotes de dados. A diretiva `private, no-cache` faz o navegador consultar o Worker antes de reutilizar os recursos do motor e os pacotes. No workerd local, o WASM e um pacote retornaram `304` sem corpo com `If-None-Match` e sessão válida. A mesma requisição sem sessão retornou `303` para o login. A página inicial do CGI usa `private, no-store`.
+
+Ao fechar o Chrome e reabrir o mesmo perfil em um ensaio local das Laudes de 08/12/2024, houve 15 pedidos da página e do motor nas duas aberturas. Na segunda, 14 retornaram `304`, incluindo o WASM. O total dos corpos das respostas caiu de 10.247.203 bytes para 546 bytes. A política de descarte em Chrome e Brave no aparelho depende do navegador e do armazenamento disponível.
+
+O porte cria uma thread de geração por leitura. Nela, o mapa de pacotes descomprimidos evita carregar o mesmo pacote duas vezes durante o cálculo. Esse mapa termina junto com a thread. O HTML que o Perl produz fica na página aberta. O `localStorage` do upstream guarda preferências, como palavras aprendidas e uma opção de canto. Quando o sistema encerra o navegador, recuperar os bytes pelo cache HTTP ainda deixa a revalidação, a preparação do WASM e a geração da leitura.
+
+| Opção | Efeito |
+| --- | --- |
+| Guardar as últimas leituras abertas em IndexedDB | Reduz o tempo ao reabrir uma leitura já visitada. Consultar o cache após validar a sessão e indexar por conta, revisão do motor, dia, hora, rubricas, idioma e demais preferências que mudem o HTML. Limitar entradas e espaço. |
+| Reutilizar o motor e os pacotes em memória durante a navegação | Evita recompilar e descomprimir parte dos dados ao trocar de hora na mesma sessão. Requer manter a thread viva entre leituras e perde o ganho quando o sistema encerra o navegador. |
+| Pré-gerar horas em segundo plano | Pode acelerar a primeira abertura de outra hora, com custo antecipado de CPU, bateria e eventualmente rede. Todas as horas exigem cálculos separados, mesmo quando compartilham pacotes. Um ensaio com a próxima hora provável, após a primeira leitura, permite medir o benefício antes de considerar o dia inteiro. |
+
+Para a reabertura que motivou a tarefa, a primeira opção é a que reaproveita a leitura pronta. O retorno do painel de acessos usa a própria página que continua aberta e preserva a leitura sem depender de armazenamento em disco.
+
 ## Produção em 06/12/2026
 
 O Wrangler publicou o commit `693d27a4fb23eb2e5f3a2107a9e7c983b5140b07` no Worker existente. A versão Cloudflare é `a2b15fe0-c766-4585-8a5a-0ce372c4d65c`. Foram enviados 343 arquivos e sete reutilizados. A plataforma informou **2 ms de inicialização**. [Aplicação](https://pp-officium.cdm-augusto.workers.dev).
