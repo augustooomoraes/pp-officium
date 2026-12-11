@@ -86,3 +86,9 @@ O Wrangler publicou o commit `693d27a4fb23eb2e5f3a2107a9e7c983b5140b07` no Worke
 O teste remoto fez GET e HEAD em 13 caminhos. As 26 respostas foram HTTP 303 para o Google, com o callback correto, S256, corpo vazio e armazenamento proibido. Os caminhos incluem a página inicial, os CGI, o texto em latim, o PDF de rubricas, o WASM, o índice, o JavaScript e os pacotes. O callback sem transação retornou HTTP 400.
 
 Entre 16:21:40 e 16:23:29 UTC, o Analytics da Cloudflare registrou **36 invocações, zero erros, CPU p50 de 1,190 ms e p99 de 7,877 ms** para `pp-officium`. A consulta soma as invocações desse Worker na janela e inclui os testes anônimos. Ela não distingue leitores autenticados nem fornece memória de pico por isolate. O total da conta ao fim da janela era de 72 requisições no dia. [Métricas de Workers no GraphQL](https://developers.cloudflare.com/cloudflare-for-platforms/workers-for-platforms/configuration/observability/).
+
+## Produção em 11/12/2026
+
+A correção do cache da tarefa `T-c4c714af-c4d` foi publicada na revisão `b6110e135983840fdba51d8ccbcad0c77b1dbc54`. A versão Cloudflare `df970b99-f98d-4471-860f-022328513e37` atende 100% do tráfego. O Worker `pp-officium` usa o plano Workers Free da conta `cdm.augusto`, confirmado pelo proprietário. A API registrou 187 de 100.000 requisições antes da publicação. [Aplicação](https://pp-officium.cdm-augusto.workers.dev).
+
+O Chromium reutilizou a leitura após fechar e reabrir o mesmo perfil com uma única abertura prévia. As oito horas de cada um dos menus Desktop e Mobile abriram pelo cache após a preparação. O ensaio Mobile usou Português e Divino Afflatu de 1954. A prova de paridade do navegador passou nos 56 casos do Perl. Em produção, as 26 requisições anônimas retornaram HTTP 303 para o login e o callback sem transação retornou HTTP 400.
