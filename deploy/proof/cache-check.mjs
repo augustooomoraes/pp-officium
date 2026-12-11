@@ -3,6 +3,7 @@ import {randomBytes} from "node:crypto";
 import {mkdtempSync, readFileSync, realpathSync, rmSync} from "node:fs";
 import {join, sep} from "node:path";
 import {fileURLToPath} from "node:url";
+import {setTimeout as delay} from "node:timers/promises";
 import {SignJWT} from "jose";
 import {chromium} from "playwright-core";
 import {createTestHarness} from "wrangler";
@@ -91,22 +92,53 @@ function countEntries() {
   });
 }
 
+async function waitForEntries(minimum) {
+  const deadline = Date.now() + 120_000;
+  let count = await countEntries();
+  while (count < minimum && Date.now() < deadline) {
+    await delay(250);
+    count = await countEntries();
+  }
+  assert(count >= minimum, `${count} de ${minimum} leituras foram preparadas`);
+}
+
+async function openHour(hour, mobile = false) {
+  requests = [];
+  const menu = page.locator(mobile ? `p > i > a[href*="command=pray${hour}&"][href*="&dioecesis="]` :
+    `p > i > a[onclick="hset('${hour}');"]`);
+  await menu.click({noWaitAfter:true});
+  await page.waitForFunction(hour => document.title === "Divinum Officium " + hour && document.forms.length > 0, hour);
+  assert.equal(new URL(page.url()).searchParams.get("command"), "pray" + hour);
+  assert.equal(usedRenderer(), false, hour + " usa a leitura do dia já preparada");
+}
+
 try {
   await server.listen();
   const ownerSession = await session(owner, "test-owner");
   await startBrowser();
   await context.addCookies([ownerSession]);
   assert.equal(await read(), true, "Uma leitura sem cache inicializa as preferências");
-  await read();
-  await read();
-  assert(await countEntries() > 0, "A leitura foi gravada com preferências estáveis");
+  const originalPreferences = (await context.cookies()).filter(cookie => cookie.name.startsWith("horas"));
+  await waitForEntries(9);
+  assert.equal(requests.filter(path => path === "/_engine/perl.wasm.gz").length, 1, "O dia inteiro compartilha o motor");
   await context.close();
 
   await startBrowser();
   assert.equal(await read(), false, "A reabertura do Chrome aproveita a leitura no disco");
   assert(requests.includes("/cgi-bin/horas/officium.pl"), "A reabertura valida a sessão no Worker");
   assert(requests.includes("/_engine/reader.js"), "A reabertura carrega apenas a ponte e os recursos de apresentação");
-  console.log("Chrome reaberto: leitura pronta, sessão validada e nenhum pedido do gerador, do WASM, do índice ou dos pacotes.");
+  for (const hour of ["Prima", "Tertia", "Sexta", "Nona", "Vesperae", "Completorium", "Matutinum", "Laudes"]) await openHour(hour);
+  const formReading = page.url();
+  await context.close();
+  await startBrowser();
+  requests = [];
+  await page.goto(formReading);
+  await page.waitForFunction(() => document.title === "Divinum Officium Laudes");
+  assert.equal(usedRenderer(), false, "A URL do formulário reabre após o encerramento do navegador");
+  await context.addCookies(originalPreferences);
+  await page.evaluate(() => { document.cookie = "horasgp=0; Path=/; Secure; SameSite=Lax"; });
+  assert.equal(await read(), false, "As preferências do leitor móvel não invalidam as leituras Desktop");
+  console.log("Chrome reaberto após uma única visita: leitura pronta, sessão validada e nenhum pedido do gerador, do WASM, do índice ou dos pacotes. As oito horas do menu Desktop usam o cache.");
 
   const following = new URLSearchParams(params);
   following.set("date1", "12-10-2024");
@@ -218,6 +250,26 @@ try {
   changed.set("version", "Divino Afflatu - 1954");
   assert.equal(await read(changed), true, "Outras rubricas geram outro resultado");
   console.log("Mudanças de conta, revisão, data, idioma, rubricas e preferências geram novamente. Armazenamento bloqueado e revogação conferidos.");
+
+  // Reset the disposable profile's cache to count only the mobile batch.
+  await page.goto(origin);
+  await page.evaluate(() => new Promise((resolve, reject) => {
+    const request = indexedDB.deleteDatabase("pp-officium-readings");
+    request.onsuccess = resolve;
+    request.onerror = reject;
+  }));
+  const mobile = new URLSearchParams(params);
+  mobile.set("lang2", "Portugues");
+  mobile.set("version", "Divino Afflatu - 1954");
+  await page.goto(origin + "/cgi-bin/horas/Pofficium.pl?" + mobile);
+  await page.waitForFunction(() => document.title === "Divinum Officium Laudes");
+  await waitForEntries(9);
+  for (const hour of ["Prima", "Tertia", "Sexta", "Nona", "Vesperae", "Completorium", "Matutinum", "Laudes"]) {
+    await openHour(hour, true);
+    assert.equal(new URL(page.url()).searchParams.get("lang2"), mobile.get("lang2"));
+    assert.equal(new URL(page.url()).searchParams.get("version"), mobile.get("version"));
+  }
+  console.log("As oito horas do menu Mobile usam o cache com o idioma Português e as rubricas Divino Afflatu de 1954.");
 } finally {
   await context?.close();
   await server.close();

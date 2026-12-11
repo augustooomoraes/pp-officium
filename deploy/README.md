@@ -26,7 +26,7 @@ npx wrangler deploy --dry-run --outdir .private/release-bundle
 
 O build aceita `--cgi /caminho/CGI.pm` para usar uma instalação específica. O oráculo usa os módulos indicados em `PERL5LIB`, se configurado. Para usar um Chromium instalado, defina `CHROMIUM_PATH`. Para executar apenas uma comparação, use, por exemplo, `node proof/browser-check.mjs advent-lauds`. A prova que executa a geração dentro de um workerd local usa `node proof/verify.mjs`. As saídas geradas ficam em `proof/generated/` e `proof/reference/`.
 
-O build também identifica a revisão do leitor, do motor e dos pacotes. Depois que o Worker valida a sessão e entrega a página, o navegador usa essa revisão para procurar uma leitura pronta em IndexedDB. O teste `cache-check.mjs` reabre o mesmo perfil do Chromium e verifica o reaproveitamento sem chamar o motor.
+O build identifica a revisão do leitor, do motor e dos pacotes. Depois que o Worker valida a sessão, o navegador procura o HTML pronto no IndexedDB. As leituras têm URLs reabríveis e o Ofício prepara em segundo plano as horas do menu do dia, com as preferências selecionadas e o mesmo motor já carregado. O teste `cache-check.mjs` fecha e reabre o Chromium com o mesmo perfil e percorre os menus Desktop e Mobile sem baixar novamente o motor e os textos para as horas já preparadas.
 
 ## Publicar e verificar
 
@@ -39,6 +39,6 @@ npx wrangler deploy --keep-vars
 node proof/live-check.mjs
 ```
 
-Para consultar a CPU e os erros do Worker a partir de um instante específico, passe a data/hora UTC em ISO 8601 a `check-account.mjs` pelo mesmo pipeline. A API de assinaturas pode exigir uma permissão adicional. Nesse caso, confirme o plano no painel. Para verificar o login real, o proprietário deve abrir o app no próprio navegador, entrar com a conta permitida e acessar uma leitura.
+Para consultar a CPU e os erros do Worker a partir de um instante específico, passe a data/hora UTC em ISO 8601 a `check-account.mjs` pelo mesmo pipeline. Caso a consulta de assinaturas retorne HTTP 403, use a confirmação do plano Free registrada nas instruções globais do proprietário e confira o consumo informado pela API. Para verificar o login real, o proprietário deve abrir o app no próprio navegador, entrar com a conta permitida e acessar uma leitura.
 
 O build lê os blobs Git da revisão fixada com os nomes e finais de linha originais. Os pacotes e o runtime incluem os avisos de licença distribuídos com seus componentes. Para atualizar o upstream, revise a referência em `proof/build.py`, compare os módulos e os arquivos de entrada com os mapas do porte e repita as verificações. Os scripts, os dados, a licença MIT e os testes originais permanecem no repositório. [Mapeamento e resultados da validação](../docs/workers-validation.md).

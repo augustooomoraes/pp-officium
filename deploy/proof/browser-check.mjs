@@ -96,6 +96,14 @@ try {
   await context.addInitScript(() => {
     const Native = window.Worker;
     window.Worker = class extends Native {
+      postMessage(job) {
+        // A prova de paridade observa a navegação. A pré-geração é
+        // exercitada com o menu real em cache-check.mjs.
+        if (this.sent) return;
+        this.sent = true;
+        super.postMessage(job);
+      }
+
       constructor(...args) {
         super(...args);
         this.addEventListener("message", ({data}) => {
@@ -160,7 +168,8 @@ try {
       });
       const reply = await next;
       assert.match(reply.result.html, /Ad Tertiam|Ad Tertia|Divinum Officium Tertia/i);
-      console.log("Formulário: Laudes → Tertia por POST, com cookies litúrgicos.");
+      assert.equal(new URL(page.url()).searchParams.get("command"), "prayTertia");
+      console.log("Formulário: Laudes → Tertia com URL reabrível e cookies litúrgicos.");
       const access = page.getByRole("link", {name:"Gerenciar acessos"});
       await access.waitFor();
       const bar = page.getByRole("navigation", {name:"Administração do pp-officium"});

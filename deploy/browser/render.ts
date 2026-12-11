@@ -51,34 +51,41 @@ function fileSystem(entries: FileEntry[]) {
   return vfs;
 }
 
+let engine: {module: WebAssembly.Module; files: ReturnType<typeof fileSystem>} | undefined;
+
+async function prepareEngine(reportProgress: boolean) {
+  if (typeof DecompressionStream === "undefined" || typeof WebAssembly === "undefined" ||
+      typeof WebAssembly.compileStreaming !== "function") {
+    throw new ResourceError("Este navegador não consegue executar o motor litúrgico. Atualize-o ou abra a página em outro navegador.");
+  }
+  async function compressed(path: string, type: string, resource: string) {
+    const response = await fetch("/_engine/" + path, {redirect:"manual"})
+      .catch(error => { throw connectionError(resource, error); });
+    if (!response.ok || !response.body) {
+      throw unavailable(resource, response.type === "opaqueredirect" ? "redirect" : response.status);
+    }
+    return new Response(response.body.pipeThrough(new DecompressionStream("gzip")), {headers:{"Content-Type": type}});
+  }
+  let ready = 0;
+  function prepared<T>(resource: T) {
+    if (reportProgress) self.postMessage({progress:++ready});
+    return resource;
+  }
+  const [index, module] = await Promise.all([
+    compressed("files.json.gz", "application/json", "o índice litúrgico").then(r => r.json()).then(prepared),
+    WebAssembly.compileStreaming(compressed("perl.wasm.gz", "application/wasm", "o motor litúrgico")).then(prepared),
+  ]);
+  return {module, files:fileSystem(index)};
+}
+
 self.onmessage = async ({data}) => {
   let failure = "Não foi possível preparar o motor litúrgico. Tente novamente.";
   try {
     if (!isPage(data.page)) throw new Error("Página desconhecida.");
-    if (typeof DecompressionStream === "undefined" || typeof WebAssembly === "undefined" ||
-        typeof WebAssembly.compileStreaming !== "function") {
-      throw new ResourceError("Este navegador não consegue executar o motor litúrgico. Atualize-o ou abra a página em outro navegador.");
-    }
-    async function compressed(path: string, type: string, resource: string) {
-      const response = await fetch("/_engine/" + path, {redirect:"manual"})
-        .catch(error => { throw connectionError(resource, error); });
-      if (!response.ok || !response.body) {
-        throw unavailable(resource, response.type === "opaqueredirect" ? "redirect" : response.status);
-      }
-      return new Response(response.body.pipeThrough(new DecompressionStream("gzip")), {headers:{"Content-Type": type}});
-    }
-    let ready = 0;
-    function prepared<T>(resource: T) {
-      if (data.reportProgress) self.postMessage({progress:++ready});
-      return resource;
-    }
-    const [index, module] = await Promise.all([
-      compressed("files.json.gz", "application/json", "o índice litúrgico").then(r => r.json()).then(prepared),
-      WebAssembly.compileStreaming(compressed("perl.wasm.gz", "application/wasm", "o motor litúrgico")).then(prepared),
-    ]);
+    engine ??= await prepareEngine(data.reportProgress);
     if (data.reportProgress) self.postMessage({progress:"generating"});
     failure = "Não foi possível gerar a página litúrgica. Tente novamente.";
-    const result = await runCgi(ZeroPerl, module, fileSystem(index), data.page, data.query, data.cookies);
+    const result = await runCgi(ZeroPerl, engine.module, engine.files, data.page, data.query, data.cookies);
     self.postMessage({result});
   } catch (error) {
     const knownFailure = error instanceof ResourceError;

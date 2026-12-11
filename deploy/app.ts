@@ -1,5 +1,5 @@
 import {withLiturgicalContent} from "./worker.mjs";
-import {isCacheableReading, isPage} from "./engine/cgi.ts";
+import {isCacheableReading, isPage, maxReadingQueryLength} from "./engine/cgi.ts";
 import {asset, staticContent, type Assets} from "./proof/packs.ts";
 import readerVersion from "./proof/generated/reader-version.json";
 
@@ -23,7 +23,14 @@ export default withLiturgicalContent(async (
     } else if (!["GET","HEAD"].includes(request.method)) return new Response(null, {status:405});
     const job = {page, query:query.toString()};
     if (request.headers.get("Accept") === "application/vnd.officium.request+json") return Response.json(job);
-    const cache = isCacheableReading(page, query) ? {account:await cacheAccount(), version:readerVersion} : undefined;
+    const cacheable = isCacheableReading(page, query);
+    // Give form submissions a reopenable URL while keeping partial CGI and
+    // preference-changing commands on their original path.
+    if (request.method === "POST" && cacheable && job.query.length <= maxReadingQueryLength) {
+      url.search = job.query;
+      return new Response(null, {status:303, headers:{Location:url.href}});
+    }
+    const cache = cacheable ? {account:await cacheAccount(), version:readerVersion} : undefined;
     const data = JSON.stringify({...job, owner:role === "owner", cache}).replaceAll("<", "\\u003c");
     return new Response(`<!doctype html><html lang="pt-BR"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Divinum Officium</title>
 <style>
