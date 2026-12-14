@@ -4,11 +4,49 @@ export function installColumnFocus() {
   const style = document.createElement("style");
   style.textContent = `
     ${selector} { touch-action: manipulation }
-    html[data-reading-column="1"] ${selector}:nth-child(2),
-    html[data-reading-column="2"] ${selector}:first-child { display: none }
-    html[data-reading-column] ${selector} { width: 100%; zoom: 1.4; overflow-wrap: anywhere }
+    .officium-reading-zoom { overflow-x: auto; overflow-anchor: none }
+    .officium-reading-zoom > table {
+      box-sizing: border-box;
+      width: var(--officium-table-width);
+      zoom: var(--officium-table-scale);
+      margin-inline: 0;
+    }
   `;
   document.head.append(style);
+  let zoomed: {table:HTMLTableElement; viewport:HTMLDivElement} | undefined;
+
+  function toggleZoom(cell: HTMLTableCellElement, target: Element, touchY: number) {
+    const table = cell.closest("table")!;
+    const columnWidth = cell.getBoundingClientRect().width;
+    const offsetInTarget = touchY - target.getBoundingClientRect().top;
+    const reset = zoomed?.table === table;
+    if (zoomed) {
+      zoomed.viewport.replaceWith(zoomed.table);
+      zoomed = undefined;
+    }
+    if (!reset) {
+      // Keep the original table width so both columns keep their line breaks.
+      const tableWidth = table.getBoundingClientRect().width;
+      const viewport = document.createElement("div");
+      viewport.className = "officium-reading-zoom";
+      table.replaceWith(viewport);
+      viewport.append(table);
+      const screenWidth = window.visualViewport?.width ?? window.innerWidth;
+      const visibleWidth = Math.min(viewport.clientWidth, screenWidth);
+      if (visibleWidth <= columnWidth) {
+        viewport.replaceWith(table);
+        return;
+      }
+      viewport.style.setProperty("--officium-table-width", tableWidth + "px");
+      viewport.style.setProperty("--officium-table-scale", String(visibleWidth / columnWidth));
+      viewport.scrollLeft = cell.getBoundingClientRect().left - viewport.getBoundingClientRect().left;
+      zoomed = {table, viewport};
+    }
+    const scaleChange = cell.getBoundingClientRect().width / columnWidth;
+    const scroll = target.getBoundingClientRect().top + offsetInTarget * scaleChange - touchY;
+    window.scrollBy({top:scroll, behavior:"instant"});
+  }
+
   let previous: {time:number; cell:Element; x:number; y:number} | undefined;
   let start: {x:number; y:number} | undefined;
   document.addEventListener("touchstart", event => {
@@ -32,11 +70,7 @@ export function installColumnFocus() {
     if (previous?.cell === cell && time - previous.time < 360 &&
         Math.hypot(previous.x - touch.clientX, previous.y - touch.clientY) < 28) {
       event.preventDefault();
-      const y = target!.getBoundingClientRect().top;
-      const root = document.documentElement;
-      if (root.dataset.readingColumn) delete root.dataset.readingColumn;
-      else root.dataset.readingColumn = String(cell.cellIndex + 1);
-      window.scrollBy(0, target!.getBoundingClientRect().top - y);
+      toggleZoom(cell, target!, touch.clientY);
       previous = undefined;
     } else previous = {time, cell, x:touch.clientX, y:touch.clientY};
   }, {passive:false});

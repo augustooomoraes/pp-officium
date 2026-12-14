@@ -31,7 +31,7 @@ O build aceita `--cgi /caminho/CGI.pm` para usar uma instalação específica. O
 
 O build identifica a revisão do leitor, do motor e dos pacotes. Depois da primeira leitura autenticada, um service worker guarda o leitor e a página inicial no aparelho. Ao abrir uma leitura, o navegador procura o HTML pronto no IndexedDB com a conta local, a revisão, o dia e as preferências atuais. Uma leitura salva funciona mesmo com a sessão expirada ou sem internet. Se faltar a leitura, o Worker exige uma sessão para carregá-la. O início de uma troca explícita de conta limpa a seleção da biblioteca local. O painel de acessos continua consultando a API autenticada. As leituras têm URLs reabríveis e o Ofício prepara em segundo plano as horas do menu do dia, com as preferências selecionadas e o mesmo motor já carregado. O teste `cache-check.mjs` fecha e reabre o Chromium com o mesmo perfil e percorre os menus Desktop e Mobile sem baixar novamente o motor e os textos para as horas já preparadas.
 
-Em telas de toque, toque duas vezes no texto em latim ou em vernáculo para ampliar a coluna escolhida. Repita o gesto para voltar às duas colunas. A pinça continua disponível.
+Em telas de toque, toque duas vezes no texto em latim ou em vernáculo para ampliar a leitura até que a coluna tocada preencha a largura disponível. Deslize para o lado para ler o outro idioma na mesma altura. Repita o duplo toque para voltar à escala inicial.
 
 ## Publicar e verificar
 

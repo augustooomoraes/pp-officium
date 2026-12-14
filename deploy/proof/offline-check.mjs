@@ -87,6 +87,60 @@ try {
   assert.equal(await cookies(), before);
   console.log("Próxima hora preparada em", Math.round(performance.now()-started), "ms após Laudes, cookies idênticos.");
   await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+  const row = page.locator("table.contrastbg tr").filter({has:page.locator('td[width="50%"]')}).first();
+  const zoom = page.locator(".officium-reading-zoom");
+  const input = await context.newCDPSession(page);
+  async function drag(x, y, dx, dy) {
+    await input.send("Input.dispatchTouchEvent", {type:"touchStart", touchPoints:[{x,y}]});
+    for (let step = 1; step <= 10; step++) {
+      await input.send("Input.dispatchTouchEvent", {
+        type:"touchMove", touchPoints:[{x:x + dx * step / 10, y:y + dy * step / 10}],
+      });
+    }
+    await input.send("Input.dispatchTouchEvent", {type:"touchEnd", touchPoints:[]});
+  }
+  for (const [width, index] of [[412, 1], [360, 0]]) {
+    await page.setViewportSize({width, height:915});
+    const cell = row.locator("td").nth(index);
+    const other = row.locator("td").nth(1-index);
+    await cell.scrollIntoViewIfNeeded();
+    const before = await cell.boundingBox();
+    const y = before.y + Math.min(before.height / 2, 45);
+    const x = before.x + before.width / 2;
+    await page.touchscreen.tap(x,y);
+    await page.touchscreen.tap(x,y);
+    await zoom.waitFor();
+    const viewport = await zoom.boundingBox();
+    const enlarged = await cell.boundingBox();
+    const screen = await page.evaluate(() => visualViewport.width);
+    assert(Math.abs(enlarged.width - Math.min(viewport.width, screen)) < 4, "A coluna preenche a área visível");
+    assert(enlarged.width > before.width);
+    assert.equal(await cell.evaluate(el => getComputedStyle(el).touchAction), "manipulation",
+      "A coluna ampliada permite a pinça e os arrastes nativos");
+    assert(Math.abs(enlarged.x - viewport.x) < 4, "A abertura começa na coluna tocada");
+    const samePoint = enlarged.y + (y - before.y) * enlarged.height / before.height;
+    assert(Math.abs(samePoint - y) < 5, "O trecho tocado permanece na mesma altura");
+    const scrollStart = await zoom.evaluate(el => el.scrollLeft);
+    const verticalStart = await page.evaluate(() => scrollY);
+    await drag(viewport.x + viewport.width * (index ? .15 : .85), y,
+      viewport.width * (index ? .7 : -.7), 0);
+    await page.waitForFunction(({scrollStart, index}) => {
+      const position = document.querySelector(".officium-reading-zoom").scrollLeft;
+      return (position - scrollStart) * (index ? -1 : 1) > 100;
+    }, {scrollStart, index});
+    assert.equal(await page.evaluate(() => scrollY), verticalStart);
+    const alternative = await other.boundingBox();
+    assert(alternative.x < viewport.x + viewport.width / 2 && alternative.x + alternative.width > viewport.x + viewport.width / 2,
+      "A coluna alternativa pode ser lida com o zoom ativo");
+    await drag(viewport.x + viewport.width / 2, y + 120, 0, -100);
+    await page.waitForFunction(start => scrollY > start + 30, verticalStart);
+    await page.touchscreen.tap(viewport.x + viewport.width / 2, y);
+    await page.touchscreen.tap(viewport.x + viewport.width / 2, y);
+    await zoom.waitFor({state:"detached"});
+    assert(Math.abs((await cell.boundingBox()).width - before.width) < 2, "O segundo duplo toque restaura a escala");
+  }
+  await input.detach();
+  console.log("Duplo toque em duas larguras, arraste em ambas as direções e posição do texto conferidos.");
   await page.goto(origin);
   await page.waitForFunction(() => [...document.images].every(img => img.complete && img.naturalWidth));
   await context.clearCookies({name:"__Host-officium-session"});
@@ -101,27 +155,11 @@ try {
   await context.setOffline(true);
   await page.goto(reading);
   await page.waitForFunction(() => document.title.endsWith(" Laudes"));
-  const row = page.locator("table.contrastbg tr").filter({has:page.locator('td[width="50%"]')}).first();
-  for (const index of [1, 0]) {
-    const cell = row.locator("td").nth(index);
-    const tapTwice = async () => {
-      await cell.scrollIntoViewIfNeeded();
-      const box = await cell.boundingBox();
-      const x = box.x + box.width / 2, y = box.y + Math.min(box.height / 2, 45);
-      await page.touchscreen.tap(x,y);
-      await page.touchscreen.tap(x,y);
-    };
-    await tapTwice();
-    await page.waitForFunction(i => document.documentElement.dataset.readingColumn === String(i+1), index);
-    assert.equal(await row.locator("td").nth(1-index).isVisible(), false);
-    await tapTwice();
-    await page.waitForFunction(() => !document.documentElement.dataset.readingColumn);
-  }
   const next = page.locator('p > i > a[href*="command=prayPrima&"][href*="&dioecesis="]');
   const opening = performance.now();
-  await next.click();
+  await next.tap();
   await page.waitForFunction(() => document.title.endsWith(" Prima"));
-  console.log("Prima abriu em", Math.round(performance.now()-opening), "ms, sem sessão nem rede. Duplo toque nas duas colunas conferido.");
+  console.log("Prima abriu em", Math.round(performance.now()-opening), "ms, sem sessão nem rede.");
   await page.goto(origin);
   assert.equal(await page.title(), "Divinum Officium");
   await page.goto(reading.replace("12-08", "12-09"));
@@ -138,7 +176,7 @@ try {
     path:location.pathname + location.search, title:document.title, error:document.getElementById("reading-error-text")?.textContent,
     controller:!!navigator.serviceWorker.controller, caches:await caches.keys(),
     cookieNames:document.cookie.split("; ").map(cookie => cookie.split("=")[0]),
-    column:document.documentElement.dataset.readingColumn,
+    zoom:!!document.querySelector(".officium-reading-zoom"),
     entries:await new Promise(resolve => {
       const open = indexedDB.open("pp-officium-readings");
       open.onsuccess = () => {
@@ -153,6 +191,5 @@ try {
   server.closeAllConnections();
   server.close();
   await worker.close();
-  rmSync(join(profile, "browser"), {
-  ignoreHTTPSErrors:true, args:["--ignore-certificate-errors"],recursive:true, force:true, maxRetries:5});
+  rmSync(profile, {recursive:true, force:true, maxRetries:5});
 }
