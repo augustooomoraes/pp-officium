@@ -19,4 +19,10 @@ const version = createHash("sha256");
 for (const file of ["reader.js", "render.js", "perl.wasm.gz", "files.json.gz"]) {
   version.update(createHash("sha256").update(readFileSync(join(engine, file))).digest());
 }
-writeFileSync(join(output, "reader-version.json"), JSON.stringify(version.digest("hex")));
+const revision = version.digest("hex");
+writeFileSync(join(output, "reader-version.json"), JSON.stringify(revision));
+await build({
+  entryPoints:[fileURLToPath(new URL("service-worker.ts", import.meta.url))],
+  bundle:true, format:"iife", target:"es2022", minify:true,
+  define:{READER_VERSION:JSON.stringify(revision)}, outfile:join(output, "assets/officium-sw.js"),
+});

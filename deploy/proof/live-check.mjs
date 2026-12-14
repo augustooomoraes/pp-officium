@@ -3,7 +3,7 @@ import {readFileSync} from "node:fs";
 
 const origin = "https://pp-officium.cdm-augusto.workers.dev";
 const {groups} = JSON.parse(readFileSync(new URL("generated/manifest.json", import.meta.url)));
-const paths = ["/", "/index.html", "/cgi-bin/horas/officium.pl?command=prayLaudes",
+const paths = ["/", "/index.html", "/officium-sw.js", "/cgi-bin/horas/officium.pl?command=prayLaudes",
   "/cgi-bin/missa/missa.pl", "/cgi-bin/horas/kalendar.pl", "/www/horas/Latin/Sancti/12-08.txt",
   "/www/horas/Help/Rubrics/EnglishDORubrics.pdf", "/_engine/render.js", "/_engine/reader.js",
   "/_engine/perl.wasm.gz", "/_engine/files.json.gz", "/_packs/" + groups.program[0].name,

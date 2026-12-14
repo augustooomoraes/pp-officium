@@ -1,9 +1,24 @@
+import {installColumnFocus} from "./column-focus.ts";
 import {installReaderAccess} from "./access.ts";
 import {cachedReading, hasSetup, preferenceCookie, readingDay, readingKey, readingPreferences, storeReading} from "./reading-cache.ts";
 import {canonicalHours, isCacheableReading, isReadingPage, maxReadingQueryLength} from "../engine/cgi.ts";
 import type {RenderProgress} from "./render.ts";
 
 const data = JSON.parse(document.getElementById("request")!.textContent!);
+const navigation = new URL(location.href);
+if (navigation.searchParams.has("_officium_online")) {
+  navigation.searchParams.delete("_officium_online");
+  history.replaceState(history.state, "", navigation);
+}
+if (data.localVersion) {
+  const library = /(?:^|; )__Host-officium-library=([A-Za-z0-9_-]+)\.(owner|reader)(?:;|$)/.exec(document.cookie);
+  if (library) {
+    data.cache = {account:library[1], version:data.localVersion};
+    data.owner = library[2] === "owner";
+  }
+} else if (data.cache && "serviceWorker" in navigator) {
+  void navigator.serviceWorker.register("/officium-sw.js").catch(() => {});
+}
 const loading = document.getElementById("loading")!;
 const status = document.getElementById("status")!;
 const progressBar = document.querySelector<HTMLProgressElement>("#reading-progress")!;
@@ -104,7 +119,10 @@ function showReading(html: string) {
       "document.querySelectorAll('.GABC').forEach(function(gabcSource, gabcidx) {")
     .replace('$("body").on("resize", layoutChant());', ''));
   document.close();
-  if (isReadingPage(data.page)) useReadingUrls(document.forms[0]);
+  if (isReadingPage(data.page)) {
+    useReadingUrls(document.forms[0]);
+    installColumnFocus();
+  }
   if (data.owner && isReadingPage(data.page)) {
     if (document.readyState === "loading") {
       document.addEventListener("DOMContentLoaded", () => installReaderAccess(data.page), {once:true});
@@ -218,6 +236,12 @@ async function openReading() {
     return;
   }
 
+  if (data.localVersion) {
+    if (!navigator.onLine) throw new ReadingError("Esta leitura ainda não está salva neste aparelho. Conecte-se para abri-la.");
+    navigation.searchParams.set("_officium_online", "1");
+    location.replace(navigation);
+    return;
+  }
   showProgress(0);
   const worker = createRenderer();
   let preparing = false;
@@ -257,7 +281,7 @@ async function openReading() {
 
 async function showFailure(error: unknown) {
   const reload = error instanceof ReadingError && error.reload;
-  errorText.textContent = navigator.onLine === false ? "Sem conexão. Reconecte-se e tente novamente." :
+  errorText.textContent = navigator.onLine === false && !data.localVersion ? "Sem conexão. Reconecte-se e tente novamente." :
     error instanceof ReadingError ? error.message : "Não foi possível abrir a página litúrgica. Tente novamente.";
   retry.textContent = reload ? "Recarregar página" : "Tentar novamente";
   retry.onclick = reload ? () => location.reload() : startReading;

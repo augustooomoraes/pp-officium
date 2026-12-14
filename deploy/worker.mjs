@@ -22,6 +22,10 @@ function cookie(name, value, duration) {
   return `${name}=${value}; Path=/; Secure; HttpOnly; SameSite=Lax; Max-Age=${duration}`;
 }
 
+function clearLibrary() {
+  return "__Host-officium-library=; Path=/; Secure; SameSite=Lax; Max-Age=0";
+}
+
 function redirect(location, cookies = []) {
   const headers = new Headers({ Location: location, "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" });
   for (const value of cookies) headers.append("Set-Cookie", value);
@@ -48,7 +52,7 @@ function randomToken() {
   return base64url.encode(crypto.getRandomValues(new Uint8Array(32)));
 }
 
-async function login(env, secret, returnTo) {
+async function login(env, secret, returnTo, forgetLibrary = false) {
   const state = randomToken(), nonce = randomToken(), verifier = randomToken();
   const digest = await crypto.subtle.digest("SHA-256", encoder.encode(verifier));
   const challenge = base64url.encode(new Uint8Array(digest));
@@ -65,7 +69,9 @@ async function login(env, secret, returnTo) {
     code_challenge_method: "S256",
     prompt: "select_account",
   }).toString();
-  return redirect(google.href, [cookie(oauthCookie, transaction, flowLifetime)]);
+  const cookies = [cookie(oauthCookie, transaction, flowLifetime)];
+  if (forgetLibrary) cookies.push(clearLibrary());
+  return redirect(google.href, cookies);
 }
 
 async function callback(request, url, env, secret, allowedEmail) {
@@ -122,7 +128,7 @@ async function callback(request, url, env, secret, allowedEmail) {
     }
 
     const session = await sign(secret, { sub: identity.sub, email }, "session", sessionLifetime);
-    return redirect(flow.returnTo, [clearFlow, cookie(sessionCookie, session, sessionLifetime)]);
+    return redirect(flow.returnTo, [clearFlow, clearLibrary(), cookie(sessionCookie, session, sessionLifetime)]);
   } catch {
     return fail(400, "Não foi possível concluir o login.");
   }
@@ -190,7 +196,7 @@ export function withLiturgicalContent(serve) {
       if (request.method === "GET" && url.pathname === callbackPath) {
         return callback(request, url, env, key, allowedEmail);
       }
-      if (request.method === "GET" && url.pathname === loginPath) return login(env, key, "/");
+      if (request.method === "GET" && url.pathname === loginPath) return login(env, key, "/", true);
 
       if (!["GET", "HEAD", "OPTIONS"].includes(request.method) && request.headers.get("Origin") !== origin) {
         return new Response("Origem inválida.", { status: 403 });
@@ -215,7 +221,7 @@ export function withLiturgicalContent(serve) {
           status:503, headers:{"Cache-Control":"private, no-store"},
         });
       }
-      if (!role) return login(env, key, url.href);
+      if (!role) return login(env, key, url.href, Boolean(identity));
       const result = await serve(request, env, role, async () => {
         const signingKey = await crypto.subtle.importKey("raw", key, {name:"HMAC", hash:"SHA-256"}, false, ["sign"]);
         const account = encoder.encode(JSON.stringify(["reading-cache", identity.sub, identity.email]));
